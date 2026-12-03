@@ -1,0 +1,15 @@
+@import "tailwindcss";
+@import "./styles/pet.css";
+
+/* The window is see-through: nothing but the puppy should be painted. */
+html,
+body,
+#root {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  font-family: "Segoe UI", system-ui, sans-serif;
+}

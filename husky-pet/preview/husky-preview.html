@@ -1,0 +1,826 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Husky Look Preview</title>
+<style>
+  :root { --ink: #3b4256; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: "Segoe UI", system-ui, sans-serif;
+    color: var(--ink);
+    background: linear-gradient(160deg, #eef5ff 0%, #f3efff 100%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 24px 16px 40px;
+  }
+  h1 { margin: 0 0 4px; font-size: 26px; }
+  .sub { margin: 0 0 18px; opacity: .7; font-size: 14px; text-align: center; }
+
+  .stage {
+    position: relative;
+    width: min(760px, 94vw);
+    aspect-ratio: 16 / 9;
+    border-radius: 28px;
+    overflow: hidden;
+    box-shadow: 0 20px 50px rgba(90, 110, 160, .18);
+  }
+  .stage.pastel {
+    background:
+      radial-gradient(circle at 50% 30%, rgba(255,255,255,.9), transparent 60%),
+      linear-gradient(180deg, #cfe5fb 0%, #dfe9fb 70%, #c9d8f0 70%, #bfd0ec 100%);
+  }
+  .stage.desktop {
+    background:
+      radial-gradient(circle at 20% 20%, #3c5a8a, transparent 55%),
+      radial-gradient(circle at 80% 70%, #6a4f9c, transparent 55%),
+      #1f2740;
+  }
+  .stage.desktop::after {
+    content: "";
+    position: absolute; left: 0; right: 0; bottom: 0; height: 34px;
+    background: rgba(20, 24, 38, .85);
+  }
+
+  /* battery chip */
+  .chip {
+    position: absolute; top: 14px; right: 16px; z-index: 3;
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px 12px; border-radius: 999px;
+    background: rgba(255,255,255,.85);
+    font-size: 13px; font-weight: 600;
+    box-shadow: 0 4px 12px rgba(70, 90, 140, .14);
+  }
+  .batt { position: relative; width: 26px; height: 13px; border: 2px solid #6a7590; border-radius: 3px; }
+  .batt::after { content: ""; position: absolute; right: -5px; top: 2px; width: 3px; height: 5px; background: #6a7590; border-radius: 0 2px 2px 0; }
+  .batt i { position: absolute; left: 1px; top: 1px; bottom: 1px; border-radius: 1px; background: #5cc98a; transition: width .4s, background .4s; }
+  .chip.low .batt i { background: #ef5b6f; }
+  .chip.low { color: #d33f57; animation: chipPulse 1.2s ease-in-out infinite; }
+  @keyframes chipPulse { 50% { box-shadow: 0 0 0 6px rgba(239, 91, 111, .2); } }
+
+  /* pet container: controls size + position (zoomies move this) */
+  #petWrap {
+    position: absolute;
+    left: 50%; bottom: 7%;
+    width: var(--size, 120px);
+    transform: translateX(-50%);
+    z-index: 1;
+    transition: width .35s cubic-bezier(.3,1.4,.5,1);
+  }
+  .stage.desktop #petWrap { bottom: 34px; }
+  #petWrap.zooming { animation: zoom 3.4s ease-in-out; }
+  @keyframes zoom {
+    0%   { left: 50%; }
+    20%  { left: 85%; }
+    45%  { left: 14%; }
+    70%  { left: 80%; }
+    88%  { left: 32%; }
+    100% { left: 50%; }
+  }
+
+  #pet {
+    display: block;
+    width: 100%;
+    overflow: visible;
+    cursor: pointer;
+    filter: drop-shadow(0 6px 10px rgba(60, 80, 120, .18));
+    user-select: none;
+  }
+
+  .bubble {
+    position: absolute;
+    left: 50%; bottom: 100%;
+    transform: translate(-50%, 6px) scale(.9);
+    margin-bottom: 4px;
+    background: #fff;
+    padding: 8px 14px;
+    border-radius: 16px;
+    font-size: 14px;
+    font-weight: 600;
+    box-shadow: 0 8px 20px rgba(70, 90, 140, .18);
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .25s, transform .25s cubic-bezier(.3,1.6,.5,1);
+    z-index: 2;
+  }
+  .bubble.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  .bubble.alert { background: #fff0f2; color: #c93650; }
+  .bubble::after {
+    content: ""; position: absolute; left: 50%; bottom: -7px;
+    transform: translateX(-50%) rotate(45deg);
+    width: 14px; height: 14px; background: inherit; border-radius: 3px;
+  }
+
+  /* controls */
+  .group { margin-top: 16px; text-align: center; }
+  .group h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 1.2px; opacity: .55; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 760px; }
+  button {
+    border: 0;
+    padding: 9px 16px;
+    border-radius: 999px;
+    background: #fff;
+    color: var(--ink);
+    font: 600 13.5px "Segoe UI", system-ui, sans-serif;
+    box-shadow: 0 4px 12px rgba(90, 110, 160, .14);
+    cursor: pointer;
+    transition: transform .12s, background .2s, box-shadow .2s;
+  }
+  button:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(90, 110, 160, .2); }
+  button:active { transform: scale(.94); }
+  button.active { background: linear-gradient(135deg, #8fc1f2, #b5a8ef); color: #fff; }
+  .naughty button { background: #fff4ea; }
+  .naughty button.active { background: linear-gradient(135deg, #ffb27a, #ff8fa8); color: #fff; }
+  .hint { margin-top: 14px; font-size: 13px; opacity: .6; text-align: center; }
+
+  /* =========================================================
+     PET ANIMATIONS: transform-origins are SVG viewBox coords
+     ========================================================= */
+  #whole   { transform-origin: 200px 398px; animation: breathe 3.2s ease-in-out infinite; }
+  #tail    { transform-origin: 262px 330px; animation: wag 1.4s ease-in-out infinite; }
+  #head    { transform-origin: 200px 250px; animation: headIdle 6s ease-in-out infinite; transition: transform .45s; }
+  #earL    { transform-origin: 150px 112px; animation: twitchL 5s ease-in-out infinite; transition: transform .4s; }
+  #earR    { transform-origin: 250px 112px; animation: twitchR 6.5s ease-in-out infinite; transition: transform .4s; }
+  .eye     { transition: transform .09s ease-in; }
+  #eyes.blinking .eye { transform: scaleY(.08); }
+  .look    { transform: translate(var(--lx, 0px), var(--ly, 0px)); transition: transform .45s ease-out; }
+  .brow    { transition: transform .4s; }
+  #browL   { transform-origin: 158px 108px; }
+  #browR   { transform-origin: 242px 108px; }
+  .blush   { transition: opacity .4s; }
+
+  @keyframes breathe { 0%,100% { transform: scale(1,1); } 50% { transform: scale(1.01,1.022); } }
+  @keyframes wag     { 0%,100% { transform: rotate(-6deg); } 50% { transform: rotate(10deg); } }
+  @keyframes wagFast { 0%,100% { transform: rotate(-14deg); } 50% { transform: rotate(20deg); } }
+  @keyframes headIdle{ 0%,100% { transform: rotate(0); } 30% { transform: rotate(-2.5deg); } 65% { transform: rotate(2deg); } }
+  @keyframes headSway{ 0%,100% { transform: rotate(-7deg); } 50% { transform: rotate(7deg); } }
+  @keyframes shake   { 0%,100% { transform: rotate(-11deg); } 50% { transform: rotate(11deg); } }
+  @keyframes twitchL { 0%,88%,100% { transform: rotate(0); } 92% { transform: rotate(-9deg); } 96% { transform: rotate(2deg); } }
+  @keyframes twitchR { 0%,80%,100% { transform: rotate(0); } 84% { transform: rotate(9deg); } 88% { transform: rotate(-2deg); } }
+  @keyframes perkL   { 0%,100% { transform: rotate(0); } 50% { transform: rotate(-5deg); } }
+  @keyframes perkR   { 0%,100% { transform: rotate(0); } 50% { transform: rotate(5deg); } }
+  @keyframes jump {
+    0%,100% { transform: translateY(0) scale(1.04, .95); }
+    15%     { transform: translateY(0) scale(.96, 1.05); }
+    45%     { transform: translateY(-34px) scale(.98, 1.03); }
+    75%     { transform: translateY(0) scale(1.05, .94); }
+  }
+  @keyframes run {
+    0%,100% { transform: translateY(0) rotate(-3deg); }
+    50%     { transform: translateY(-16px) rotate(3deg); }
+  }
+  @keyframes hop     { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+  @keyframes sleepBreathe { 0%,100% { transform: translateY(8px) scale(1.02,.96); } 50% { transform: translateY(8px) scale(1.05,.99); } }
+  @keyframes shiver  { 0%,100% { transform: translateX(-1px); } 50% { transform: translateX(1px); } }
+
+  /* happy */
+  .m-happy #whole { animation: hop .9s ease-in-out infinite; }
+  .m-happy #tail  { animation: wagFast .45s ease-in-out infinite; }
+  .m-happy #head  { animation: headSway 2.4s ease-in-out infinite; }
+  .m-happy #earL  { animation: perkL .9s ease-in-out infinite; }
+  .m-happy #earR  { animation: perkR .9s ease-in-out infinite; }
+  /* excited */
+  .m-excited #whole { animation: jump .75s ease-in-out infinite; }
+  .m-excited #tail  { animation: wagFast .28s linear infinite; }
+  .m-excited #head  { animation: headSway .75s ease-in-out infinite; }
+  .m-excited .brow  { transform: translateY(-5px); }
+  /* petted */
+  .m-petted #tail { animation: wagFast .34s ease-in-out infinite; }
+  .m-petted #head { animation: headSway 1.3s ease-in-out infinite; }
+  .m-petted #earL { animation: none; transform: rotate(-16deg); }
+  .m-petted #earR { animation: none; transform: rotate(16deg); }
+  .m-petted .blush { opacity: .85; }
+  /* hungry + low battery (sad puppy) */
+  .m-hungry #tail, .m-battery #tail { animation: none; transform: rotate(30deg); }
+  .m-hungry #head, .m-battery #head { animation: none; transform: translateY(8px) rotate(4deg); }
+  .m-hungry #earL, .m-battery #earL { animation: none; transform: rotate(-24deg); }
+  .m-hungry #earR, .m-battery #earR { animation: none; transform: rotate(24deg); }
+  .m-hungry #browL, .m-battery #browL { transform: rotate(-22deg); }
+  .m-hungry #browR, .m-battery #browR { transform: rotate(22deg); }
+  .m-battery #whole { animation: shiver .18s linear infinite; }
+  /* sleepy / sleeping */
+  .m-sleepy #tail { animation: wag 3s ease-in-out infinite; }
+  .m-sleepy #head { animation: none; transform: translateY(6px) rotate(-4deg); }
+  .m-sleepy #earL { animation: none; transform: rotate(-12deg); }
+  .m-sleepy #earR { animation: none; transform: rotate(12deg); }
+  .m-sleeping #whole { animation: sleepBreathe 4s ease-in-out infinite; }
+  .m-sleeping #tail  { animation: none; transform: rotate(42deg); }
+  .m-sleeping #head  { animation: none; transform: translateY(18px) rotate(11deg); }
+  .m-sleeping #earL  { animation: none; transform: rotate(-30deg); }
+  .m-sleeping #earR  { animation: none; transform: rotate(26deg); }
+  /* cheeky */
+  .m-cheeky #tail  { animation: wagFast .6s ease-in-out infinite; }
+  .m-cheeky #head  { animation: none; transform: rotate(-10deg); }
+  .m-cheeky #browL { transform: translateY(-7px); }
+  .m-cheeky #earR  { animation: none; transform: rotate(10deg); }
+
+  /* ---- NAUGHTY ACTIONS ---- */
+  .m-sock #head  { animation: shake .26s ease-in-out infinite; }
+  .m-sock #tail  { animation: wagFast .3s linear infinite; }
+  .m-sock #browL, .m-sock #browR { transform: translateY(4px); }
+  .m-howl #head  { animation: none; transform: rotate(-17deg) translateY(-6px); }
+  .m-howl #earL  { animation: none; transform: rotate(-20deg); }
+  .m-howl #earR  { animation: none; transform: rotate(20deg); }
+  .m-howl #whole { animation: none; transform: scale(1, 1.04); }
+  .m-zoomies #whole { animation: run .32s ease-in-out infinite; }
+  .m-zoomies #tail  { animation: wagFast .22s linear infinite; }
+  .m-zoomies #earL  { animation: none; transform: rotate(-26deg); }
+  .m-zoomies #earR  { animation: none; transform: rotate(26deg); }
+  .m-shred #head { animation: shake .45s ease-in-out infinite; }
+  .m-shred #tail { animation: wagFast .35s linear infinite; }
+  .m-ignore #head  { animation: none; transform: rotate(13deg) translateX(8px) translateY(-3px); }
+  .m-ignore #browL, .m-ignore #browR { transform: translateY(5px); }
+  .m-ignore #tail  { animation: wag 2.2s ease-in-out infinite; }
+
+  /* effects */
+  .fx { opacity: 0; transition: opacity .3s; }
+  .m-petted #fxHearts, .m-sleeping #fxZzz,
+  .m-excited #fxSparkle, .m-cheeky #fxSparkle, .m-zoomies #fxSparkle,
+  .m-howl #fxWaves, .m-shred #fxPaper, .m-sock #propSock,
+  .m-battery #fxBattery, .m-ignore #fxHmph { opacity: 1; }
+
+  .heart { animation: floatUp 2s ease-in infinite; transform-box: fill-box; transform-origin: center; }
+  .heart:nth-child(2) { animation-delay: .65s; }
+  .heart:nth-child(3) { animation-delay: 1.3s; }
+  @keyframes floatUp {
+    0%   { transform: translateY(0) scale(.5); opacity: 0; }
+    20%  { opacity: 1; }
+    100% { transform: translateY(-70px) scale(1.1); opacity: 0; }
+  }
+  .z { animation: zFloat 3s ease-in-out infinite; }
+  .z:nth-child(2) { animation-delay: 1s; }
+  .z:nth-child(3) { animation-delay: 2s; }
+  @keyframes zFloat {
+    0%   { transform: translate(0,0); opacity: 0; }
+    25%  { opacity: 1; }
+    100% { transform: translate(26px,-50px); opacity: 0; }
+  }
+  #fxSparkle line, #fxWaves path { animation: twinkle .8s ease-in-out infinite; }
+  #fxWaves path:nth-child(2) { animation-delay: .25s; }
+  #fxWaves path:nth-child(3) { animation-delay: .5s; }
+  @keyframes twinkle { 0%,100% { opacity: .25; } 50% { opacity: 1; } }
+  .bit { animation: paperFall 1.6s ease-in infinite; transform-box: fill-box; transform-origin: center; }
+  .bit:nth-child(2) { animation-delay: .3s; }
+  .bit:nth-child(3) { animation-delay: .6s; }
+  .bit:nth-child(4) { animation-delay: .9s; }
+  .bit:nth-child(5) { animation-delay: 1.2s; }
+  .bit:nth-child(6) { animation-delay: .45s; }
+  @keyframes paperFall {
+    0%   { transform: translate(0, -20px) rotate(0); opacity: 0; }
+    15%  { opacity: 1; }
+    100% { transform: translate(10px, 90px) rotate(220deg); opacity: 0; }
+  }
+  #fxBattery .lvl { animation: blinkRed .8s steps(2) infinite; }
+  @keyframes blinkRed { 50% { opacity: .2; } }
+
+  #mess, #mess2 { opacity: 0; transition: opacity .4s; }
+  .messy #mess, .messy #mess2 { opacity: 1; }
+  .stink { animation: stink 2.4s ease-in-out infinite; }
+  .stink:nth-child(2) { animation-delay: .8s; }
+  @keyframes stink {
+    0%   { transform: translateY(6px); opacity: 0; }
+    40%  { opacity: .8; }
+    100% { transform: translateY(-22px); opacity: 0; }
+  }
+</style>
+</head>
+<body>
+
+<h1>Meet your Husky</h1>
+<p class="sub">Look preview: click the puppy to pet it. Leave him alone for a bit and see what he gets up to...<br>On your real desktop the background will be see-through.</p>
+
+<div class="stage pastel" id="stage">
+  <div class="chip" id="chip"><span class="batt"><i id="battFill" style="width:0"></i></span><span id="battText">Battery: checking...</span></div>
+
+  <div id="petWrap">
+    <div class="bubble" id="bubble">Hi hooman!</div>
+
+    <svg id="pet" viewBox="0 0 400 420" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <radialGradient id="furGrey" cx=".4" cy=".28" r=".85">
+          <stop offset="0" stop-color="#c7d0dc"/><stop offset=".55" stop-color="#97a2b2"/><stop offset="1" stop-color="#6c7787"/>
+        </radialGradient>
+        <radialGradient id="furDark" cx=".4" cy=".3" r=".9">
+          <stop offset="0" stop-color="#9aa5b4"/><stop offset="1" stop-color="#5b6576"/>
+        </radialGradient>
+        <radialGradient id="furWhite" cx=".42" cy=".3" r=".85">
+          <stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#f4f7fb"/><stop offset="1" stop-color="#d9e1ec"/>
+        </radialGradient>
+        <linearGradient id="earPink" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#f6a9bd"/><stop offset="1" stop-color="#ffd6e0"/>
+        </linearGradient>
+        <radialGradient id="iris" cx=".5" cy=".38" r=".65">
+          <stop offset="0" stop-color="#f3fcff"/><stop offset=".3" stop-color="#a9e2ff"/><stop offset=".72" stop-color="#55aef0"/><stop offset="1" stop-color="#2a6db4"/>
+        </radialGradient>
+        <radialGradient id="noseG" cx=".35" cy=".3" r=".8">
+          <stop offset="0" stop-color="#555a68"/><stop offset="1" stop-color="#13151b"/>
+        </radialGradient>
+        <linearGradient id="collarG" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#b3d8f9"/><stop offset="1" stop-color="#6aa4e2"/>
+        </linearGradient>
+        <linearGradient id="tagG" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#fff3c9"/><stop offset="1" stop-color="#e3bf66"/>
+        </linearGradient>
+        <linearGradient id="tongueG" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#ffa3b8"/><stop offset="1" stop-color="#ef6f8e"/>
+        </linearGradient>
+        <filter id="fur" x="-10%" y="-10%" width="120%" height="120%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="4" result="n"/>
+          <feDisplacementMap in="SourceGraphic" in2="n" scale="7" xChannelSelector="R" yChannelSelector="G"/>
+        </filter>
+        <filter id="blur6"><feGaussianBlur stdDeviation="6"/></filter>
+      </defs>
+
+      <ellipse cx="200" cy="398" rx="118" ry="13" fill="#3e5078" opacity=".2" filter="url(#blur6)"/>
+
+      <g id="whole">
+        <!-- TAIL -->
+        <g id="tail" filter="url(#fur)">
+          <path d="M262,338 C318,342 362,300 352,238 C346,200 318,184 300,196 C322,222 320,268 296,292 C282,306 268,312 258,318 Z" fill="url(#furGrey)"/>
+          <path d="M266,334 C312,334 344,298 340,252 C330,282 304,306 264,322 Z" fill="url(#furWhite)"/>
+          <ellipse cx="322" cy="206" rx="22" ry="13" transform="rotate(32 322 206)" fill="#f7f9fc"/>
+        </g>
+
+        <!-- BODY -->
+        <g id="body" filter="url(#fur)">
+          <ellipse cx="122" cy="352" rx="44" ry="36" fill="url(#furGrey)"/>
+          <ellipse cx="278" cy="352" rx="44" ry="36" fill="url(#furGrey)"/>
+          <ellipse cx="200" cy="315" rx="96" ry="80" fill="url(#furGrey)"/>
+          <ellipse cx="200" cy="326" rx="62" ry="72" fill="url(#furWhite)"/>
+          <path d="M150,300 Q147,360 150,386 L188,386 Q191,350 188,300 Z" fill="url(#furWhite)"/>
+          <path d="M212,300 Q209,350 212,386 L250,386 Q253,360 250,300 Z" fill="url(#furWhite)"/>
+          <ellipse cx="167" cy="387" rx="29" ry="17" fill="url(#furWhite)"/>
+          <ellipse cx="233" cy="387" rx="29" ry="17" fill="url(#furWhite)"/>
+          <path d="M148,258 L162,284 L172,266 L186,292 L200,270 L214,292 L228,266 L238,284 L252,258 Z" fill="#f6f8fb"/>
+        </g>
+        <g stroke="#c4cedc" stroke-width="2.6" stroke-linecap="round">
+          <path d="M159,380 v10 M172,380 v10"/>
+          <path d="M228,380 v10 M241,380 v10"/>
+        </g>
+
+        <!-- COLLAR -->
+        <g id="collar">
+          <path d="M132,248 Q200,292 268,248 L270,265 Q200,311 130,265 Z" fill="url(#collarG)" stroke="#5b8fcc" stroke-width="1.5"/>
+          <path d="M140,258 Q200,296 260,258" fill="none" stroke="#ffffff" stroke-opacity=".45" stroke-width="2"/>
+          <circle cx="200" cy="290" r="5" fill="none" stroke="#d4b058" stroke-width="3"/>
+          <g transform="translate(200 305)">
+            <g fill="url(#tagG)" stroke="#c9a24c" stroke-width="1">
+              <circle cx="-16" cy="-6" r="7"/><circle cx="-16" cy="6" r="7"/>
+              <circle cx="16" cy="-6" r="7"/><circle cx="16" cy="6" r="7"/>
+              <rect x="-17" y="-8" width="34" height="16" rx="4"/>
+            </g>
+            <text x="0" y="3" text-anchor="middle" font-size="7.5" font-weight="800" fill="#8a6a1f" font-family="Segoe UI, sans-serif">HUSKY</text>
+          </g>
+        </g>
+
+        <!-- body dirt -->
+        <g id="mess2">
+          <ellipse cx="160" cy="336" rx="16" ry="9" fill="#a07d58" opacity=".5"/>
+          <ellipse cx="236" cy="390" rx="12" ry="6" fill="#a07d58" opacity=".55"/>
+          <ellipse cx="290" cy="340" rx="10" ry="7" fill="#a07d58" opacity=".45"/>
+          <g fill="none" stroke="#9fb08a" stroke-width="3" stroke-linecap="round">
+            <path class="stink" d="M330,300 q8,-8 0,-16 q-8,-8 0,-16"/>
+            <path class="stink" d="M348,310 q8,-8 0,-16 q-8,-8 0,-16"/>
+          </g>
+        </g>
+
+        <!-- HEAD -->
+        <g id="head">
+          <g id="earL">
+            <path d="M112,128 C98,80 104,40 126,20 C150,38 172,72 182,100 Z" fill="url(#furDark)" filter="url(#fur)"/>
+            <path d="M124,112 C118,80 122,54 132,40 C146,58 160,80 166,100 Z" fill="url(#earPink)"/>
+            <path d="M122,120 C130,104 142,100 152,108 C142,112 133,116 122,120 Z" fill="#fff" filter="url(#fur)"/>
+          </g>
+          <g id="earR">
+            <path d="M288,128 C302,80 296,40 274,20 C250,38 228,72 218,100 Z" fill="url(#furDark)" filter="url(#fur)"/>
+            <path d="M276,112 C282,80 278,54 268,40 C254,58 240,80 234,100 Z" fill="url(#earPink)"/>
+            <path d="M278,120 C270,104 258,100 248,108 C258,112 267,116 278,120 Z" fill="#fff" filter="url(#fur)"/>
+          </g>
+
+          <g filter="url(#fur)">
+            <ellipse cx="200" cy="165" rx="111" ry="95" fill="url(#furGrey)"/>
+            <path d="M102,212 C92,172 110,124 142,122 C166,120 186,136 191,160 Q200,186 209,160 C214,136 234,120 258,122 C290,124 308,172 298,212 C290,252 250,263 200,263 C150,263 110,252 102,212 Z" fill="url(#furWhite)"/>
+            <path d="M106,194 L84,205 L104,214 L89,231 L118,228 Z" fill="#f2f5f9"/>
+            <path d="M294,194 L316,205 L296,214 L311,231 L282,228 Z" fill="#f2f5f9"/>
+          </g>
+          <ellipse cx="200" cy="96" rx="52" ry="22" fill="#fff" opacity=".22" filter="url(#blur6)"/>
+
+          <ellipse id="browL" class="brow" cx="158" cy="108" rx="14" ry="8" fill="#fbfcfe"/>
+          <ellipse id="browR" class="brow" cx="242" cy="108" rx="14" ry="8" fill="#fbfcfe"/>
+
+          <ellipse cx="200" cy="240" rx="40" ry="10" fill="#c3cddb" opacity=".5"/>
+          <ellipse cx="200" cy="210" rx="48" ry="35" fill="url(#furWhite)"/>
+
+          <ellipse class="blush" cx="131" cy="207" rx="17" ry="9" fill="#ffaec4" opacity=".5"/>
+          <ellipse class="blush" cx="269" cy="207" rx="17" ry="9" fill="#ffaec4" opacity=".5"/>
+
+          <g id="eyes"></g>
+
+          <path d="M182,190 Q200,182 218,190 Q220,201 207,208 Q200,213 193,208 Q180,201 182,190 Z" fill="url(#noseG)"/>
+          <ellipse cx="193" cy="191" rx="6" ry="2.6" fill="#fff" opacity=".75"/>
+
+          <g id="mouth"></g>
+
+          <!-- stolen sock (in mouth) -->
+          <g id="propSock" class="fx">
+            <g transform="rotate(-28 214 232)">
+              <rect x="204" y="222" width="24" height="58" rx="8" fill="#ffffff" stroke="#d5dceb" stroke-width="1.5"/>
+              <rect x="204" y="234" width="24" height="7" fill="#8fc1f2"/>
+              <rect x="204" y="248" width="24" height="7" fill="#ff9fb5"/>
+              <ellipse cx="236" cy="276" rx="20" ry="12" fill="#ffffff" stroke="#d5dceb" stroke-width="1.5"/>
+              <ellipse cx="246" cy="276" rx="9" ry="9" fill="#ff9fb5"/>
+            </g>
+          </g>
+
+          <!-- messy head -->
+          <g id="mess">
+            <path d="M168,74 l-6,-16 l10,10 l2,-18 l6,18 l8,-12 l-2,18 Z" fill="#8e99a8"/>
+            <path d="M232,78 l8,-14 l0,12 l10,-10 l-4,16 Z" fill="#8e99a8"/>
+            <ellipse cx="252" cy="232" rx="10" ry="6" fill="#a07d58" opacity=".55"/>
+            <ellipse cx="140" cy="150" rx="7" ry="5" fill="#a07d58" opacity=".45"/>
+          </g>
+        </g>
+      </g>
+
+      <!-- EFFECTS -->
+      <g id="fxHearts" class="fx" fill="#ff7aa2">
+        <path class="heart" d="M300,90 c0,-7 9,-7 9,0 c0,-7 9,-7 9,0 c0,8 -9,12 -9,17 c0,-5 -9,-9 -9,-17Z"/>
+        <path class="heart" d="M80,110 c0,-6 8,-6 8,0 c0,-6 8,-6 8,0 c0,7 -8,10 -8,15 c0,-5 -8,-8 -8,-15Z"/>
+        <path class="heart" d="M320,150 c0,-5 7,-5 7,0 c0,-5 7,-5 7,0 c0,6 -7,9 -7,13 c0,-4 -7,-7 -7,-13Z"/>
+      </g>
+      <g id="fxZzz" class="fx" fill="#7d8fd8" font-family="Segoe UI, sans-serif" font-weight="800">
+        <text class="z" x="290" y="96" font-size="22">z</text>
+        <text class="z" x="290" y="96" font-size="28">Z</text>
+        <text class="z" x="290" y="96" font-size="34">Z</text>
+      </g>
+      <g id="fxSparkle" class="fx" stroke="#ffc94d" stroke-width="4" stroke-linecap="round">
+        <line x1="318" y1="78" x2="332" y2="68"/>
+        <line x1="322" y1="94" x2="340" y2="94"/>
+        <line x1="318" y1="110" x2="332" y2="118"/>
+      </g>
+      <g id="fxWaves" class="fx" fill="none" stroke="#8fa3e8" stroke-width="4" stroke-linecap="round">
+        <path d="M118,52 q-14,-16 0,-32"/>
+        <path d="M100,60 q-22,-24 0,-48"/>
+        <path d="M82,68 q-30,-32 0,-64"/>
+      </g>
+      <g id="fxPaper" class="fx" fill="#ffffff" stroke="#c9d3e4" stroke-width="1.2">
+        <rect class="bit" x="120" y="250" width="16" height="12" rx="1"/>
+        <rect class="bit" x="262" y="240" width="14" height="18" rx="1"/>
+        <rect class="bit" x="96"  y="290" width="12" height="10" rx="1"/>
+        <rect class="bit" x="296" y="276" width="16" height="11" rx="1"/>
+        <rect class="bit" x="180" y="270" width="12" height="14" rx="1"/>
+        <rect class="bit" x="226" y="262" width="10" height="13" rx="1"/>
+      </g>
+      <g id="fxHmph" class="fx" fill="#8f97b2" font-family="Segoe UI, sans-serif" font-weight="800" font-size="26">
+        <text x="306" y="150">hmph</text>
+      </g>
+      <g id="fxBattery" class="fx">
+        <rect x="300" y="48" width="56" height="28" rx="6" fill="#fff" stroke="#e2556b" stroke-width="4"/>
+        <rect x="356" y="56" width="6" height="12" rx="2" fill="#e2556b"/>
+        <rect class="lvl" x="306" y="54" width="10" height="16" rx="2" fill="#ef5b6f"/>
+        <text x="328" y="105" text-anchor="middle" font-size="22" font-weight="900" fill="#e2556b" font-family="Segoe UI, sans-serif">!</text>
+      </g>
+    </svg>
+  </div>
+</div>
+
+<div class="group">
+  <h3>Moods</h3>
+  <div class="row" id="moods"></div>
+</div>
+
+<div class="group naughty">
+  <h3>Naughty tricks</h3>
+  <div class="row" id="tricks"></div>
+</div>
+
+<div class="group">
+  <h3>Size &amp; extras</h3>
+  <div class="row">
+    <button data-size="120" class="active">Small</button>
+    <button data-size="170">Medium</button>
+    <button data-size="240">Large</button>
+    <button id="messyBtn">Messy coat</button>
+    <button id="bgBtn">Show on desktop</button>
+    <button id="battBtn">Test low battery</button>
+  </div>
+</div>
+<p class="hint">Naughty mode is on: every 10–18 seconds he pulls a random trick.<br>He watches your laptop battery and complains when it drops to 20% or below.</p>
+
+<script>
+  const svg = document.getElementById('pet');
+  const wrap = document.getElementById('petWrap');
+  const eyesG = document.getElementById('eyes');
+  const mouthG = document.getElementById('mouth');
+  const bubble = document.getElementById('bubble');
+  const INK = '#1d2230';
+  const L = [155, 152], R = [245, 152];
+  const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+
+  // ---------- eye shapes ----------
+  const eyeOpen = ([cx, cy], big) => `
+    <g class="eye" style="transform-origin:${cx}px ${cy}px">
+      <ellipse cx="${cx}" cy="${cy}" rx="22" ry="24" fill="${INK}"/>
+      <g class="look">
+        <ellipse cx="${cx}" cy="${cy + 1}" rx="18.5" ry="20.5" fill="url(#iris)"/>
+        <circle cx="${cx + 1}" cy="${cy + 4}" r="${big ? 10 : 9}" fill="#0e1220"/>
+        <circle cx="${cx - 6}" cy="${cy - 7}" r="${big ? 8 : 6.5}" fill="#fff"/>
+        <circle cx="${cx + 7}" cy="${cy + 9}" r="${big ? 3.6 : 2.6}" fill="#fff"/>
+        ${big ? `<circle cx="${cx + 8}" cy="${cy - 8}" r="2" fill="#fff"/>` : ''}
+      </g>
+    </g>`;
+  const eyeBig = p => eyeOpen(p, true);
+  const eyeHappy = ([cx, cy]) =>
+    `<path d="M${cx - 19},${cy + 6} Q${cx},${cy - 16} ${cx + 19},${cy + 6}" fill="none" stroke="${INK}" stroke-width="5.5" stroke-linecap="round"/>`;
+  const eyeClosed = ([cx, cy]) =>
+    `<path d="M${cx - 18},${cy} Q${cx},${cy + 12} ${cx + 18},${cy}" fill="none" stroke="${INK}" stroke-width="4.5" stroke-linecap="round"/>`;
+  const lid = ([cx, cy], dy = 0) => `
+      <path d="M${cx - 25},${cy - 27} L${cx + 25},${cy - 27} L${cx + 25},${cy - 1 + dy} Q${cx},${cy + 6 + dy} ${cx - 25},${cy - 1 + dy} Z" fill="#f2f5f9"/>
+      <path d="M${cx - 22},${cy - 1 + dy} Q${cx},${cy + 6 + dy} ${cx + 22},${cy - 1 + dy}" fill="none" stroke="${INK}" stroke-width="3.5" stroke-linecap="round"/>`;
+  const eyeSleepy = p => eyeOpen(p) + lid(p);
+  const eyeSly = p => eyeOpen(p) + lid(p, -8);   // half-lidded scheming look
+
+  // ---------- mouth shapes ----------
+  const STROKE = `fill="none" stroke="#2a2630" stroke-width="3.5" stroke-linecap="round"`;
+  const philtrum = `<path d="M200,211 L200,219" ${STROKE}/>`;
+  const smileLine = `<path d="M200,219 Q189,231 177,222 M200,219 Q211,231 223,222" ${STROKE}/>`;
+  const tongue = `
+    <path d="M186,234 Q200,228 214,234 Q216,262 200,266 Q184,262 186,234 Z" fill="url(#tongueG)"/>
+    <path d="M200,237 L200,252" stroke="#e0587b" stroke-width="2" stroke-linecap="round"/>`;
+  const mouths = {
+    smile: philtrum + smileLine,
+    open: philtrum + `<path d="M176,219 Q200,227 224,219 Q222,252 200,254 Q178,252 176,219 Z" fill="#5a2434"/>` + tongue,
+    cheeky: philtrum + `<path d="M205,224 Q215,221 221,227 Q224,244 213,247 Q204,242 205,224 Z" fill="url(#tongueG)"/>` + smileLine,
+    sad: philtrum + `<path d="M185,233 Q200,222 215,233" ${STROKE}/>`,
+    yawn: philtrum + `<ellipse cx="200" cy="234" rx="12" ry="15" fill="#5a2434"/><ellipse cx="200" cy="242" rx="8" ry="5" fill="url(#tongueG)"/>`,
+    sleep: philtrum + `<path d="M190,224 Q200,230 210,224" ${STROKE}/>`,
+    howl: philtrum + `<ellipse cx="200" cy="232" rx="11" ry="14" fill="#5a2434"/>`,
+    chomp: philtrum + `<path d="M178,222 Q200,234 222,222" ${STROKE}/>`,
+    hmph: philtrum + `<path d="M196,227 Q206,224 216,229" ${STROKE}/>`,
+  };
+
+  // ---------- moods & naughty tricks ----------
+  const MOODS = {
+    idle:     { label: 'Idle',     eyes: [eyeOpen, eyeOpen],     mouth: 'smile', say: ['Hi hooman!', '*sniff sniff*', 'Is that... a squirrel?', 'Awoo?'] },
+    happy:    { label: 'Happy',    eyes: [eyeOpen, eyeOpen],     mouth: 'open',  say: ['Best day EVER!', 'I love youuu!', 'Wheee!'] },
+    excited:  { label: 'Excited',  eyes: [eyeBig, eyeBig],       mouth: 'open',  say: ['AWOOOO!!', 'Treat? TREAT?!', 'Yay!!'] },
+    hungry:   { label: 'Hungry',   eyes: [eyeBig, eyeBig],       mouth: 'sad',   say: ['My tummy is growling...', "I haven't eaten in 5 minutes!", 'Feed me... pleeease?'] },
+    sleepy:   { label: 'Sleepy',   eyes: [eyeSleepy, eyeSleepy], mouth: 'yawn',  say: ['*yaaawn*', 'Five more minutes...', 'So... sleepy...'] },
+    sleeping: { label: 'Sleeping', eyes: [eyeClosed, eyeClosed], mouth: 'sleep', say: ['Zzz...', '*dreams of bacon*'] },
+    cheeky:   { label: 'Cheeky',   eyes: [eyeOpen, eyeHappy],    mouth: 'cheeky', say: ['Who, me?', 'I did nothing. Probably.', 'Hehe.'] },
+    // not shown as buttons
+    petted:   { eyes: [eyeHappy, eyeHappy], mouth: 'open', say: ['More scritches pls', 'Right there!', '*happy wiggle*'] },
+    battery:  { eyes: [eyeBig, eyeBig], mouth: 'sad', say: [] },
+  };
+  const TRICKS = {
+    sock:    { label: 'Steal a sock', eyes: [eyeSly, eyeSly],     mouth: 'chomp', look: [5, 2],
+               say: ['This is MY sock now.', 'Sock? What sock?', "Finders keepers!"] },
+    howl:    { label: 'Howl',         eyes: [eyeHappy, eyeHappy], mouth: 'howl',
+               say: ['AWOOOOOOOO!', "I'm singing! Don't stop me!", 'AWOO-WOO-WOO!'] },
+    zoomies: { label: 'Zoomies',      eyes: [eyeBig, eyeBig],     mouth: 'open',
+               say: ['ZOOMIES!!!', "Can't stop, won't stop!", 'NYOOOOM!'] },
+    shred:   { label: 'Shred paper',  eyes: [eyeSly, eyeOpen],    mouth: 'open', look: [-3, 3],
+               say: ['Your homework? Never seen it.', 'I made confetti!', 'Paper is my enemy.'] },
+    ignore:  { label: 'Ignore you',   eyes: [eyeOpen, eyeOpen],   mouth: 'hmph', look: [8, -5],
+               say: ["Hmph. I'm not listening.", 'Did you say something?', "You're not the boss of me."] },
+  };
+  const ALL = { ...MOODS, ...TRICKS };
+
+  const state = {
+    base: 'idle',          // mood chosen by user (later: driven by stats)
+    mood: 'idle',
+    busy: false,           // a trick / reaction is playing
+    naughty: true,
+    battery: { level: null, charging: true, simulated: false, wasLow: false },
+  };
+  let actionTimer = null, bubbleTimer = null;
+
+  function say(text, { alert = false, ms = 2800 } = {}) {
+    bubble.textContent = text;
+    bubble.classList.toggle('alert', alert);
+    bubble.classList.add('show');
+    clearTimeout(bubbleTimer);
+    bubbleTimer = setTimeout(() => bubble.classList.remove('show'), ms);
+  }
+
+  function setMood(key, { talk = true } = {}) {
+    const cfg = ALL[key];
+    state.mood = key;
+    svg.setAttribute('class', (svg.getAttribute('class') || '').replace(/\bm-\w+/g, '').trim());
+    svg.classList.add('m-' + key);
+    eyesG.innerHTML = cfg.eyes[0](L) + cfg.eyes[1](R);
+    mouthG.innerHTML = mouths[cfg.mouth];
+    if (cfg.look) setLook(...cfg.look);
+    if (talk && cfg.say.length) say(pick(cfg.say));
+    document.querySelectorAll('#moods button').forEach(b => b.classList.toggle('active', b.dataset.mood === state.base));
+  }
+
+  function setLook(x, y) {
+    svg.style.setProperty('--lx', x + 'px');
+    svg.style.setProperty('--ly', y + 'px');
+  }
+
+  // what he does when nothing special is happening
+  const restingMood = () => (isBatteryLow() ? 'battery' : state.base);
+  function rest() {
+    state.busy = false;
+    wrap.classList.remove('zooming');
+    setMood(restingMood(), { talk: false });
+    if (isBatteryLow()) batteryWarning();
+  }
+
+  // play a temporary action, then optionally chain another one
+  function perform(key, ms, then) {
+    clearTimeout(actionTimer);
+    state.busy = true;
+    setMood(key);
+    actionTimer = setTimeout(then || rest, ms);
+  }
+
+  // ---------- naughty behaviour ----------
+  let lastTrick = null;
+  function doTrick(key) {
+    if (!key) {
+      const options = Object.keys(TRICKS).filter(k => k !== lastTrick);
+      key = pick(options);
+    }
+    lastTrick = key;
+    wrap.classList.toggle('zooming', key === 'zoomies');
+    perform(key, key === 'zoomies' ? 3400 : 3800, () => {
+      wrap.classList.remove('zooming');
+      perform('cheeky', 2200);   // the "who, me?" face afterwards
+    });
+  }
+
+  (function naughtyLoop() {
+    setTimeout(() => {
+      const calm = ['idle', 'happy'].includes(state.base);
+      if (state.naughty && !state.busy && calm && !isBatteryLow()) doTrick();
+      naughtyLoop();
+    }, 10000 + Math.random() * 8000);
+  })();
+
+  // ---------- battery watching ----------
+  const LOW = 0.20, CRITICAL = 0.10;
+  function isBatteryLow() {
+    const b = state.battery;
+    return b.level !== null && b.level <= LOW && !b.charging;
+  }
+  function batteryWarning() {
+    const pct = Math.round(state.battery.level * 100);
+    const lines = state.battery.level <= CRITICAL
+      ? [`Battery ${pct}%... I'm fading... tell my sock I loved it`, `${pct}%!! This is the end, hooman!`]
+      : [`Hooman! Battery is at ${pct}%! Plug me in!`, `Only ${pct}% battery... I'm getting weak`, `${pct}% battery. Charger. NOW. Please.`];
+    say(pick(lines), { alert: true, ms: 4500 });
+  }
+  function updateChip() {
+    const b = state.battery;
+    const chip = document.getElementById('chip');
+    const text = document.getElementById('battText');
+    const fill = document.getElementById('battFill');
+    if (b.level === null) { text.textContent = 'Battery: not available'; return; }
+    const pct = Math.round(b.level * 100);
+    fill.style.width = Math.max(2, pct * 0.2) + 'px';
+    text.textContent = `${pct}%${b.charging ? ' · charging' : ''}${b.simulated ? ' (test)' : ''}`;
+    chip.classList.toggle('low', isBatteryLow());
+  }
+  function onBatteryChange() {
+    updateChip();
+    const low = isBatteryLow();
+    if (low && !state.battery.wasLow) {
+      clearTimeout(actionTimer); state.busy = false; wrap.classList.remove('zooming');
+      setMood('battery', { talk: false });
+      batteryWarning();
+    } else if (!low && state.battery.wasLow) {
+      if (state.battery.charging) {
+        perform('excited', 2600);
+        say('Charger! I\'m saved! Thank you hooman!');
+      } else if (!state.busy) rest();
+    }
+    state.battery.wasLow = low;
+  }
+  // nag every 45s while low
+  setInterval(() => { if (isBatteryLow() && !state.busy) batteryWarning(); }, 45000);
+
+  let realBattery = null;
+  async function initBattery() {
+    if (!navigator.getBattery) { updateChip(); return; }
+    realBattery = await navigator.getBattery();
+    const sync = () => {
+      if (state.battery.simulated) return;
+      state.battery.level = realBattery.level;
+      state.battery.charging = realBattery.charging;
+      onBatteryChange();
+    };
+    realBattery.addEventListener('levelchange', sync);
+    realBattery.addEventListener('chargingchange', sync);
+    sync();
+  }
+
+  // test button cycles: low battery -> plug in -> back to real battery
+  const battBtn = document.getElementById('battBtn');
+  let testStep = 0;
+  battBtn.onclick = () => {
+    const b = state.battery;
+    testStep = (testStep + 1) % 3;
+    if (testStep === 1) {
+      Object.assign(b, { simulated: true, level: 0.15, charging: false });
+      battBtn.textContent = 'Plug in charger';
+      battBtn.classList.add('active');
+    } else if (testStep === 2) {
+      b.charging = true;
+      battBtn.textContent = 'Use real battery';
+    } else {
+      b.simulated = false;
+      battBtn.textContent = 'Test low battery';
+      battBtn.classList.remove('active');
+      if (realBattery) { b.level = realBattery.level; b.charging = realBattery.charging; }
+      else { b.level = null; }
+    }
+    onBatteryChange();
+  };
+
+  // ---------- UI wiring ----------
+  const moodsEl = document.getElementById('moods');
+  Object.entries(MOODS).filter(([, c]) => c.label).forEach(([key, cfg]) => {
+    const b = document.createElement('button');
+    b.textContent = cfg.label;
+    b.dataset.mood = key;
+    b.onclick = () => { clearTimeout(actionTimer); state.busy = false; wrap.classList.remove('zooming'); state.base = key; setMood(key); };
+    moodsEl.appendChild(b);
+  });
+
+  const tricksEl = document.getElementById('tricks');
+  const naughtyBtn = document.createElement('button');
+  naughtyBtn.textContent = 'Naughty mode: ON';
+  naughtyBtn.classList.add('active');
+  naughtyBtn.onclick = () => {
+    state.naughty = !state.naughty;
+    naughtyBtn.textContent = 'Naughty mode: ' + (state.naughty ? 'ON' : 'OFF');
+    naughtyBtn.classList.toggle('active', state.naughty);
+    say(state.naughty ? 'Hehehe... freedom!' : 'Fine. I\'ll be good. For now.');
+  };
+  tricksEl.appendChild(naughtyBtn);
+  Object.entries(TRICKS).forEach(([key, cfg]) => {
+    const b = document.createElement('button');
+    b.textContent = cfg.label;
+    b.onclick = () => doTrick(key);
+    tricksEl.appendChild(b);
+  });
+
+  // click = pet
+  svg.addEventListener('click', () => {
+    wrap.classList.remove('zooming');
+    perform('petted', 2600);
+  });
+
+  // size
+  document.querySelectorAll('[data-size]').forEach(b => b.onclick = () => {
+    wrap.style.setProperty('--size', b.dataset.size + 'px');
+    document.querySelectorAll('[data-size]').forEach(x => x.classList.toggle('active', x === b));
+  });
+
+  // messy / background
+  const messyBtn = document.getElementById('messyBtn');
+  messyBtn.onclick = () => {
+    const on = svg.classList.toggle('messy');
+    messyBtn.classList.toggle('active', on);
+    if (on) say("I rolled in something. You're welcome.");
+  };
+  const stage = document.getElementById('stage');
+  const bgBtn = document.getElementById('bgBtn');
+  bgBtn.onclick = () => {
+    const desk = stage.classList.toggle('desktop');
+    stage.classList.toggle('pastel', !desk);
+    bgBtn.classList.toggle('active', desk);
+    bgBtn.textContent = desk ? 'Show in room' : 'Show on desktop';
+  };
+
+  // natural blinking
+  (function blinkLoop() {
+    setTimeout(() => {
+      if (eyesG.querySelector('.eye')) {
+        eyesG.classList.add('blinking');
+        setTimeout(() => eyesG.classList.remove('blinking'), 140);
+      }
+      blinkLoop();
+    }, 2200 + Math.random() * 3800);
+  })();
+
+  // idle glances (tricks set their own look direction)
+  setInterval(() => {
+    if (ALL[state.mood].look) return;
+    if (['hungry', 'battery'].includes(state.mood)) return setLook(0, -3);
+    setLook((Math.random() * 8 - 4).toFixed(1), (Math.random() * 5 - 2).toFixed(1));
+  }, 2500);
+
+  setMood('idle');
+  initBattery();
+</script>
+</body>
+</html>
